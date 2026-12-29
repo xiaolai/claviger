@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildHighlightedSegments,
   buildQuickActionState,
+  buildRenderedVaultSections,
   computeTotpProgress,
   createClipboardAutoClear,
   evaluatePasswordStrength,
@@ -55,6 +56,37 @@ describe("MV3 Popup UI helpers (global search, live TOTP, generator, color token
     assert.deepEqual(
       partitionVaultItems([], serverMatched, "vpc bastion", { trustServerResults: true }).others.map((i) => i.id),
       ["5"],
+    );
+
+    // Authorized server-ranked matches in `others` retain Fill while unauthorized items stay non-fillable
+    const authOther = { id: "6", name: "Authorized Portal", username: "ops", host: "portal.example.com" };
+    const unauthOther = { id: "7", name: "Other Vault Item", username: "ops", host: "unrelated.example.org" };
+    const rendered = buildRenderedVaultSections(
+      [authOther],
+      [authOther, unauthOther],
+      "vpc bastion",
+      { trustServerResults: true, canFill: true },
+    );
+    assert.equal(rendered.suggested.length, 0);
+    assert.deepEqual(
+      rendered.others.map((e) => ({ id: e.item.id, canFill: e.canFill })),
+      [
+        { id: "6", canFill: true },
+        { id: "7", canFill: false },
+      ],
+    );
+    const renderedLocked = buildRenderedVaultSections(
+      [authOther],
+      [authOther, unauthOther],
+      "vpc bastion",
+      { trustServerResults: true, canFill: false },
+    );
+    assert.deepEqual(
+      renderedLocked.others.map((e) => ({ id: e.item.id, canFill: e.canFill })),
+      [
+        { id: "6", canFill: false },
+        { id: "7", canFill: false },
+      ],
     );
   });
 
@@ -170,6 +202,41 @@ describe("MV3 Popup UI helpers (global search, live TOTP, generator, color token
     assert.match(src, /safeSendMessage\(\{\s*type:\s*"popup:lock"/);
     assert.match(src, /safeSendMessage\(\{\s*type:\s*"popup:searchVault"/);
     assert.match(src, /safeSendMessage\(\{\s*type:\s*"popup:fillInTab"/);
+    assert.match(src, /mv3T\("vaultLocked"/);
+    assert.match(src, /mv3T\("unlockDesktopHint"/);
+  });
+
+  it("preserves localized locked-state strings under zh_CN locale override", async () => {
+    const fs = await import("node:fs");
+    const zhCatalog = JSON.parse(
+      fs.readFileSync(new URL("../_locales/zh_CN/messages.json", import.meta.url), "utf8"),
+    );
+    const { initMv3I18n, mv3T } = await import("../src/i18n.js");
+    const prevChrome = globalThis.chrome;
+    const prevFetch = globalThis.fetch;
+    globalThis.chrome = {
+      storage: {
+        local: {
+          async get() {
+            await new Promise((r) => setTimeout(r, 10));
+            return { claviger_mv3_locale: "zh_CN" };
+          },
+        },
+      },
+      runtime: {
+        getURL: (rel) => `chrome-extension://test/${rel}`,
+      },
+    };
+    globalThis.fetch = async () => ({ ok: true, json: async () => zhCatalog });
+    try {
+      const code = await initMv3I18n();
+      assert.equal(code, "zh_CN");
+      assert.equal(mv3T("vaultLocked", undefined, "Vault Locked"), zhCatalog.vaultLocked.message);
+      assert.equal(mv3T("unlockDesktopHint", undefined, "Unlock with Touch ID in Claviger Desktop"), zhCatalog.unlockDesktopHint.message);
+    } finally {
+      globalThis.chrome = prevChrome;
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it("highlights exact UTF-16 Hanzi spans, filters multi-account email+service queries, and wires keyboard navigation", async () => {

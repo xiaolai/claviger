@@ -15,6 +15,7 @@ const RPC_TIMEOUT_MS = 15_000;
 let nativePort = null;
 let nextRequestId = 1;
 let lastHostUnavailableError = null;
+let lastFocusedNormalWindowId = null;
 const pendingRequests = new Map();
 let vaultState = {
   connected: false,
@@ -271,6 +272,10 @@ async function handleQuickAccessFillRequest(msg) {
       await report({ ok: false, filledCount: 0, totpCopied: false, error: "origin_mismatch" });
       return;
     }
+    if (!preBinding.documentId) {
+      await report({ ok: false, filledCount: 0, totpCopied: false, error: "missing_document_id" });
+      return;
+    }
 
     const secret = await sendNativeRpc("vault.resolveFill", {
       itemId,
@@ -285,18 +290,26 @@ async function handleQuickAccessFillRequest(msg) {
       await report({ ok: false, filledCount: 0, totpCopied: false, error: "tab_navigated" });
       return;
     }
-    if (preBinding.documentId && postBinding.documentId && postBinding.documentId !== preBinding.documentId) {
+    if (preBinding.url && postBinding.url && postBinding.url !== preBinding.url) {
+      await report({ ok: false, filledCount: 0, totpCopied: false, error: "tab_url_changed" });
+      return;
+    }
+    if (!postBinding.documentId || postBinding.documentId !== preBinding.documentId) {
       await report({ ok: false, filledCount: 0, totpCopied: false, error: "document_changed" });
       return;
     }
 
-    const targetOpts = postBinding.documentId
-      ? { frameId: 0, documentId: postBinding.documentId }
-      : { frameId: 0 };
-    const ack = await chrome.tabs.sendMessage(
+    // Quick Access is triggered by the desktop host rather than a Chrome user gesture, so
+    // executeScript only succeeds if activeTab was previously granted on this tab; otherwise
+    // Chrome rejects injection and quickAccess.fillResult reports ok: false for AX fallback.
+    const ack = await sendTopFrameMessageWithInject(
       tabId,
       { type: "claviger:applyFill", expectedOrigin, expectedUrl: preBinding.url || null, secret },
-      targetOpts,
+      {
+        expectedOrigin,
+        expectedUrl: preBinding.url || null,
+        expectedDocumentId: preBinding.documentId,
+      },
     );
     if (ack?.ok !== true) {
       await report({
@@ -841,8 +854,8 @@ function connectNativeHost() {
     nativePort.onMessage.addListener(handleNativeMessage);
     nativePort.onDisconnect.addListener(() => {
       const errMsg =
-        chrome.runtime.lastError?.message ||
         lastHostUnavailableError ||
+        chrome.runtime.lastError?.message ||
         "Native host disconnected";
       lastHostUnavailableError = null;
       nativePort = null;
@@ -937,10 +950,19 @@ async function sendTopFrameMessageWithInject(tabId, message, { expectedOrigin, e
     if (expectedUrl && verifyBefore.url && verifyBefore.url !== expectedUrl) {
       return { ok: false, error: "Blocked: tab URL changed before content script injection" };
     }
-    await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
-      files: ["content.js"],
-    });
+    try {
+      await chrome.scripting.executeScript({
+        target: expectedDocumentId
+          ? { tabId, documentIds: [expectedDocumentId] }
+          : { tabId, frameIds: [0] },
+        files: ["content.js"],
+      });
+    } catch (injectErr) {
+      return {
+        ok: false,
+        error: injectErr?.message || "Blocked: activeTab or host permission required for content script injection",
+      };
+    }
     const verifyAfter = await getTopFrameBinding(tabId);
     if (expectedOrigin && (!verifyAfter.origin || verifyAfter.origin !== expectedOrigin)) {
       return { ok: false, error: "Blocked: tab origin changed during content script injection" };
@@ -948,65 +970,130 @@ async function sendTopFrameMessageWithInject(tabId, message, { expectedOrigin, e
     if (expectedDocumentId && (!verifyAfter.documentId || verifyAfter.documentId !== expectedDocumentId)) {
       return { ok: false, error: "Blocked: document changed during content script injection" };
     }
+    if (expectedUrl && verifyAfter.url && verifyAfter.url !== expectedUrl) {
+      return { ok: false, error: "Blocked: tab URL changed during content script injection" };
+    }
     return await chrome.tabs.sendMessage(tabId, message, targetOpts);
   }
 }
 
 async function resolveActiveTabForPopup() {
-  const candidates = [];
-  const pushUnique = (tab) => {
-    if (tab?.id !== undefined && !candidates.some((c) => c.id === tab.id)) {
-      candidates.push(tab);
+  const resolveTabBinding = async (tab) => {
+    if (tab?.id === undefined) {
+      return {
+        resolvedOrigin: null,
+        url: "",
+        binding: { origin: null, url: null, documentId: null },
+      };
     }
+    const raw = await getTopFrameBinding(tab.id);
+    const resolvedOrigin = raw.origin || normalizeAllowedOrigin(tab.url || "");
+    const url = raw.url || tab.url || resolvedOrigin || "";
+    return {
+      resolvedOrigin,
+      url,
+      binding: resolvedOrigin
+        ? { origin: resolvedOrigin, url, documentId: raw.documentId }
+        : raw,
+    };
   };
-  // Prefer the active tab of a normal browser window. When DevTools (or another
-  // chrome-extension/devtools window) holds focus, currentWindow resolves to that
-  // window and yields a non-web tab, which would hide Fill for the real page tab.
+
+  // Query the focused window's active tab first so OAuth/SSO type:"popup"
+  // windows resolve their own tab instead of hijacking a background normal window.
+  let current;
+  try {
+    [current] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {}
+
+  const currentInfo = await resolveTabBinding(current);
+  if (currentInfo.resolvedOrigin) {
+    if (current?.windowId !== undefined && typeof chrome.windows?.get === "function") {
+      try {
+        const win = await chrome.windows.get(current.windowId).catch(() => null);
+        if (win?.type === "normal") {
+          lastFocusedNormalWindowId = win.id ?? current.windowId;
+        }
+      } catch {}
+    }
+    return { activeTab: current, initialBinding: currentInfo.binding };
+  }
+
+  // Only fall back to the last-focused normal window when the focused window is
+  // DevTools, an extension page, or has no active tab — never let a restricted
+  // tab (e.g. chrome://, about:blank) in a normal/popup window hijack another window.
+  let focusedWindow = null;
   try {
     if (typeof chrome.windows?.getLastFocused === "function") {
-      const normalWindow = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
-      if (normalWindow?.id !== undefined) {
-        const [candidate] = await chrome.tabs.query({ active: true, windowId: normalWindow.id });
-        pushUnique(candidate);
+      focusedWindow = await chrome.windows.getLastFocused().catch(() => null);
+      if (focusedWindow?.type === "normal" && focusedWindow.id !== undefined) {
+        lastFocusedNormalWindowId = focusedWindow.id;
       }
     }
   } catch {}
-  try {
-    const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
-    pushUnique(current);
-  } catch {}
-  try {
-    const activeAll = await chrome.tabs.query({ active: true });
-    for (const tab of activeAll) pushUnique(tab);
-  } catch {}
 
-  // Resolve origin/url via webNavigation.getFrame because tab.url is undefined
-  // when the extension omits the broad "tabs" permission.
-  for (const tab of candidates) {
-    const binding = await getTopFrameBinding(tab.id);
-    const resolvedOrigin = binding.origin || normalizeAllowedOrigin(tab.url || "");
-    if (resolvedOrigin) {
-      return {
-        activeTab: tab,
-        initialBinding: {
-          origin: resolvedOrigin,
-          url: binding.url || tab.url || resolvedOrigin,
-          documentId: binding.documentId,
-        },
-      };
-    }
+  const isDevToolsOrExtensionUrl = /^(?:devtools|chrome-extension|moz-extension):/i.test(currentInfo.url);
+  const isDevToolsOrExtensionWindow =
+    focusedWindow?.type === "devtools" || isDevToolsOrExtensionUrl;
+
+  if (!current || isDevToolsOrExtensionWindow) {
+    try {
+      const normalWindows = [];
+      if (typeof chrome.windows?.getAll === "function") {
+        const allWins = await chrome.windows.getAll().catch(() => []);
+        for (const win of allWins) {
+          if (win?.type === "normal" && win.id !== undefined) {
+            normalWindows.push(win);
+          }
+        }
+      } else if (focusedWindow?.id !== undefined && focusedWindow.type !== "devtools") {
+        normalWindows.push(focusedWindow);
+      }
+
+      let hint = focusedWindow;
+      if (hint?.type !== "normal" && lastFocusedNormalWindowId === null && typeof chrome.windows?.getLastFocused === "function") {
+        try {
+          hint = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+        } catch {
+          hint = null;
+        }
+      }
+      const preferredNormalId = hint?.type === "normal" ? hint.id : lastFocusedNormalWindowId;
+
+      normalWindows.sort(
+        (a, b) =>
+          (Number(Boolean(b.focused)) - Number(Boolean(a.focused))) ||
+          (Number(b.id === preferredNormalId) - Number(a.id === preferredNormalId)),
+      );
+      let fallbackNormal = null;
+      for (const normalWindow of normalWindows) {
+        const [normalTab] = await chrome.tabs.query({ active: true, windowId: normalWindow.id });
+        if (normalTab?.id === undefined) continue;
+        const normalInfo = await resolveTabBinding(normalTab);
+        if (normalInfo.resolvedOrigin) {
+          return { activeTab: normalTab, initialBinding: normalInfo.binding };
+        }
+        if (!current && !fallbackNormal) {
+          fallbackNormal = { activeTab: normalTab, initialBinding: normalInfo.binding };
+        }
+      }
+      if (fallbackNormal) return fallbackNormal;
+    } catch {}
   }
-  const fallback = candidates[0] || undefined;
-  const fallbackBinding =
-    fallback?.id !== undefined
-      ? await getTopFrameBinding(fallback.id)
-      : { origin: null, url: null, documentId: null };
-  return { activeTab: fallback, initialBinding: fallbackBinding };
+
+  return { activeTab: current || undefined, initialBinding: currentInfo.binding };
 }
 
 /** Relay active tab origin (never query/fragment) to macOS Claviger Quick Access. */
 async function relayActiveTabOrigin(tab) {
   if (!tab) return;
+  if (tab.windowId !== undefined && typeof chrome.windows?.getLastFocused === "function") {
+    try {
+      const focusedWin = await chrome.windows.getLastFocused().catch(() => null);
+      if (focusedWin?.id !== undefined && focusedWin.id !== tab.windowId) {
+        return;
+      }
+    } catch {}
+  }
   let rawUrl = tab.url || "";
   if (!rawUrl && tab.id !== undefined) {
     const binding = await getTopFrameBinding(tab.id);
@@ -1649,6 +1736,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       if (!binding.documentId || binding.documentId !== popupDocumentId) {
         return { ok: false, error: "Blocked: document changed or unverified before autofill" };
       }
+      const expectedUrl = binding.url || null;
       let ack;
       try {
         ack = await sendTopFrameMessageWithInject(
@@ -1656,9 +1744,10 @@ export async function handleRuntimeMessage(msg, sender = {}) {
           {
             type: "claviger:applyFill",
             expectedOrigin,
+            expectedUrl,
             secret: { password, fillConfirm: true },
           },
-          { expectedOrigin, expectedDocumentId: popupDocumentId },
+          { expectedOrigin, expectedUrl, expectedDocumentId: popupDocumentId },
         );
       } catch (err) {
         return { ok: false, error: err?.message || "Blocked: could not reach page content script" };
@@ -1781,6 +1870,30 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
     } catch {}
   });
 
+  chrome.windows?.onFocusChanged?.addListener(async (windowId) => {
+    const noneId = chrome.windows?.WINDOW_ID_NONE ?? -1;
+    if (windowId === undefined || windowId === null || windowId === noneId || windowId < 0) {
+      return;
+    }
+    try {
+      const win = typeof chrome.windows?.get === "function"
+        ? await chrome.windows.get(windowId).catch(() => null)
+        : null;
+      if (win?.type === "normal") {
+        lastFocusedNormalWindowId = win.id ?? windowId;
+      }
+      if (win?.type === "devtools") return;
+      const [activeTab] = (await chrome.tabs?.query?.({ active: true, windowId })) || [];
+      if (activeTab) void relayActiveTabOrigin(activeTab);
+    } catch {}
+  });
+
+  chrome.windows?.onRemoved?.addListener((windowId) => {
+    if (lastFocusedNormalWindowId === windowId) {
+      lastFocusedNormalWindowId = null;
+    }
+  });
+
   chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url || changeInfo.status === "loading") {
       tabTopDocumentIds.delete(tabId);
@@ -1807,6 +1920,8 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
 
   chrome.webNavigation?.onCommitted?.addListener((details) => {
     if (details?.frameId !== 0) return;
+    if (details.frameType && details.frameType !== "outermost_frame") return;
+    if (details.documentLifecycle === "prerender") return;
     if (details.documentId) {
       tabTopDocumentIds.set(details.tabId, details.documentId);
     } else {
@@ -1822,6 +1937,8 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
 
   chrome.webNavigation?.onHistoryStateUpdated?.addListener((details) => {
     if (details?.frameId !== 0) return;
+    if (details.frameType && details.frameType !== "outermost_frame") return;
+    if (details.documentLifecycle === "prerender") return;
     if (details.url) {
       handleTabUrlChanged(details.tabId, details.url);
       void chrome.tabs?.get?.(details.tabId).then((tab) => {

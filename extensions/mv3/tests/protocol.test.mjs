@@ -594,7 +594,10 @@ describe("MV3 manifest, zero-secret storage & NativeMessagingHosts installer", (
       assert.equal(fillRes.ok, true);
       assert.equal(sendAttempts, 2);
       assert.equal(executedScripts.length, 1);
-      assert.deepEqual(executedScripts[0], { target: { tabId: 42, frameIds: [0] }, files: ["content.js"] });
+      assert.deepEqual(executedScripts[0], {
+        target: { tabId: 42, documentIds: ["doc-42"] },
+        files: ["content.js"],
+      });
 
       // Preserve host.unavailable error when onDisconnect follows with no runtime.lastError
       bg.handleNativeMessage({
@@ -606,6 +609,642 @@ describe("MV3 manifest, zero-secret storage & NativeMessagingHosts installer", (
       disconnectCb();
       assert.equal(bg.getVaultState().connected, false);
       assert.equal(bg.getVaultState().error, "Claviger desktop socket unavailable (~/.claviger/nm.sock)");
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
+
+  it("P1-1: prefers focused OAuth popup window, blocks restricted-tab hijack, and falls back only from DevTools", async () => {
+    const bg = await import(`../src/background.js?test_p1_1=${Date.now()}`);
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    let focusedWindow = { id: 2, type: "popup" };
+    let normalWindow = { id: 1, type: "normal" };
+    let windowTabs = {
+      1: [{ id: 101, windowId: 1, active: true, title: "Bank" }],
+      2: [{ id: 202, windowId: 2, active: true, title: "OAuth Login" }],
+    };
+    let framesByTab = {
+      101: { url: "https://bank.example.com/home", documentId: "doc-101" },
+      202: { url: "https://sso.oauth.example/authorize", documentId: "doc-202" },
+    };
+    let currentWindowId = 2;
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      windows: {
+        async getLastFocused(queryInfo) {
+          if (queryInfo?.windowTypes) return null;
+          return focusedWindow;
+        },
+        async getAll() {
+          return [normalWindow, focusedWindow];
+        },
+      },
+      tabs: {
+        async query(q) {
+          if (q.currentWindow) return windowTabs[currentWindowId] || [];
+          if (q.windowId !== undefined) return windowTabs[q.windowId] || [];
+          return Object.values(windowTabs).flat();
+        },
+        async get(tabId) {
+          return Object.values(windowTabs).flat().find((t) => t.id === tabId) || { id: tabId };
+        },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (frameId !== 0) return null;
+          return framesByTab[tabId] || null;
+        },
+      },
+      runtime: {
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: () => {} },
+          postMessage: (req) => {
+            queueMicrotask(() => {
+              const result =
+                req.method === "vault.status"
+                  ? { phase: "open", pinEnrolled: false }
+                  : { items: [] };
+              for (const fn of listeners) fn({ id: req.id, ok: true, result });
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      // (a) OAuth type:"popup" focused window preferred over background normal window
+      const oauthRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(oauthRes.ok, true);
+      assert.equal(oauthRes.tabId, 202);
+      assert.equal(oauthRes.origin, "https://sso.oauth.example");
+      assert.equal(oauthRes.documentId, "doc-202");
+
+      // (b) Restricted tab (chrome://settings) in focused normal window must NOT hijack another window's HTTPS tab
+      currentWindowId = 3;
+      focusedWindow = { id: 3, type: "normal" };
+      windowTabs[3] = [{ id: 303, windowId: 3, active: true, title: "Settings" }];
+      framesByTab[303] = { url: "chrome://settings", documentId: "doc-303" };
+      const restrictedRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(restrictedRes.ok, true);
+      assert.equal(restrictedRes.tabId, 303);
+      assert.equal(restrictedRes.origin, null);
+
+      // (c) DevTools focused window falls back cleanly to normal window
+      currentWindowId = 4;
+      focusedWindow = { id: 4, type: "devtools" };
+      windowTabs[4] = [];
+      const devToolsRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(devToolsRes.ok, true);
+      assert.equal(devToolsRes.tabId, 101);
+      assert.equal(devToolsRes.origin, "https://bank.example.com");
+      assert.equal(devToolsRes.documentId, "doc-101");
+
+      // Also falls back when active tab URL is devtools:// even if focusedWindow omits type
+      focusedWindow = { id: 4 };
+      windowTabs[4] = [{ id: 404, windowId: 4, active: true, title: "DevTools" }];
+      framesByTab[404] = { url: "devtools://devtools/bundled/devtools_app.html", documentId: "doc-404" };
+      const devToolsUrlRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(devToolsUrlRes.ok, true);
+      assert.equal(devToolsUrlRes.tabId, 101);
+      assert.equal(devToolsUrlRes.origin, "https://bank.example.com");
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
+
+  it("P1-2, P1-3 & P2: pins executeScript to documentIds, rejects verifyAfter expectedUrl mismatch, preserves host.unavailable over runtime.lastError, and ignores prerender onCommitted", async () => {
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    let disconnectCb = null;
+    let onCommittedListener = null;
+    const executedScripts = [];
+    const tabsGetCalls = [];
+    let frameCallCount = 0;
+    let currentRuntimeError = null;
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      tabs: {
+        async get(tabId) {
+          tabsGetCalls.push(tabId);
+          return { id: tabId, active: true };
+        },
+        async sendMessage(_tabId, payload) {
+          assert.equal(payload.expectedUrl, "https://example.com/signup");
+          throw new Error("Could not establish connection. Receiving end does not exist.");
+        },
+        onActivated: { addListener: () => {} },
+        onUpdated: { addListener: () => {} },
+        onRemoved: { addListener: () => {} },
+      },
+      scripting: {
+        async executeScript(details) {
+          executedScripts.push(details);
+          return [{ frameId: 0 }];
+        },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (tabId !== 77 || frameId !== 0) return null;
+          frameCallCount += 1;
+          // Call 1 (popup:fillGeneratedPassword binding) & Call 2 (verifyBefore) see /signup;
+          // Call 3 (verifyAfter post-executeScript) sees a same-origin navigation to /other
+          if (frameCallCount <= 2) {
+            return { url: "https://example.com/signup", documentId: "doc-77" };
+          }
+          return { url: "https://example.com/other", documentId: "doc-77" };
+        },
+        onCommitted: {
+          addListener(fn) {
+            onCommittedListener = fn;
+          },
+        },
+        onHistoryStateUpdated: { addListener: () => {} },
+      },
+      alarms: { onAlarm: { addListener: () => {} } },
+      commands: { onCommand: { addListener: () => {} } },
+      runtime: {
+        get lastError() {
+          return currentRuntimeError;
+        },
+        onMessage: { addListener: () => {} },
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: {
+            addListener: (fn) => {
+              disconnectCb = fn;
+            },
+          },
+          postMessage: (req) => {
+            queueMicrotask(() => {
+              for (const fn of listeners) fn({ id: req.id, ok: true, result: {} });
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      const bg = await import(`../src/background.js?test_p1_2_3_p2=${Date.now()}`);
+
+      // (d) executeScript uses documentIds when expectedDocumentId is present + verifyAfter rejects expectedUrl mismatch
+      const urlMismatchRes = await bg.handleRuntimeMessage({
+        type: "popup:fillGeneratedPassword",
+        tabId: 77,
+        origin: "https://example.com",
+        documentId: "doc-77",
+        password: "Strong#Password123",
+      });
+      assert.equal(urlMismatchRes.ok, false);
+      assert.match(urlMismatchRes.error, /URL changed during content script injection/i);
+      assert.equal(executedScripts.length, 1);
+      assert.deepEqual(executedScripts[0], {
+        target: { tabId: 77, documentIds: ["doc-77"] },
+        files: ["content.js"],
+      });
+
+      // (e) host.unavailable preserved even when chrome.runtime.lastError is populated on disconnect
+      bg.handleNativeMessage({
+        type: "event",
+        event: "host.unavailable",
+        error: "Claviger desktop socket unavailable (~/.claviger/nm.sock)",
+      });
+      currentRuntimeError = { message: "Specified native messaging host not found." };
+      assert.equal(typeof disconnectCb, "function");
+      disconnectCb();
+      assert.equal(bg.getVaultState().connected, false);
+      assert.equal(bg.getVaultState().error, "Claviger desktop socket unavailable (~/.claviger/nm.sock)");
+
+      // (f) prerender and non-outermost onCommitted events are ignored
+      assert.equal(typeof onCommittedListener, "function");
+      onCommittedListener({
+        tabId: 77,
+        frameId: 0,
+        frameType: "outermost_frame",
+        documentLifecycle: "prerender",
+        documentId: "doc-prerender",
+        url: "https://example.com/prerender",
+      });
+      onCommittedListener({
+        tabId: 77,
+        frameId: 0,
+        frameType: "fenced_frame",
+        documentLifecycle: "active",
+        documentId: "doc-fenced",
+        url: "https://example.com/fenced",
+      });
+      await Promise.resolve();
+      assert.equal(tabsGetCalls.length, 0);
+
+      onCommittedListener({
+        tabId: 77,
+        frameId: 0,
+        frameType: "outermost_frame",
+        documentLifecycle: "active",
+        documentId: "doc-active",
+        url: "https://example.com/active",
+      });
+      await Promise.resolve();
+      assert.deepEqual(tabsGetCalls, [77]);
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
+
+  it("Quick Access fill fails closed without documentId and auto-injects content.js via sendTopFrameMessageWithInject", async () => {
+    const bg = await import(`../src/background.js?test_qa_sibling=${Date.now()}`);
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    const qaReplies = [];
+    const executedScripts = [];
+    let currentDocId = null;
+    let sendAttempts = 0;
+    let allowExecuteScript = false;
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      tabs: {
+        async get(tabId) {
+          return { id: tabId, url: "https://example.com/login", active: true };
+        },
+        async sendMessage(_tabId, _payload, options) {
+          sendAttempts += 1;
+          if (sendAttempts <= 2) {
+            throw new Error("Could not establish connection. Receiving end does not exist.");
+          }
+          assert.deepEqual(options, { frameId: 0, documentId: "doc-qa-99" });
+          return { ok: true, filledCount: 1 };
+        },
+      },
+      scripting: {
+        async executeScript(details) {
+          if (!allowExecuteScript) {
+            throw new Error(
+              "Cannot access contents of the page. Extension manifest must request permission to access the respective host.",
+            );
+          }
+          executedScripts.push(details);
+          return [{ frameId: 0 }];
+        },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (tabId === 99 && frameId === 0) {
+            return { url: "https://example.com/login", documentId: currentDocId };
+          }
+          return null;
+        },
+      },
+      runtime: {
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: () => {} },
+          postMessage: (req) => {
+            queueMicrotask(() => {
+              if (req.method === "quickAccess.fillResult") {
+                qaReplies.push(req.params);
+                for (const fn of listeners) fn({ id: req.id, ok: true, result: {} });
+              } else if (req.method === "vault.status") {
+                for (const fn of listeners) {
+                  fn({ id: req.id, ok: true, result: { unlocked: true, phase: "open" } });
+                }
+              } else if (req.method === "vault.resolveFill") {
+                for (const fn of listeners) {
+                  fn({
+                    id: req.id,
+                    ok: true,
+                    result: { username: "u@example.com", password: "pw" },
+                  });
+                }
+              }
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      bg.handleNativeMessage({ type: "event", event: "vault.stateChanged", unlocked: true, phase: "open" });
+
+      // Missing documentId must fail closed (allowing macOS AX fallback)
+      bg.handleNativeMessage({
+        type: "event",
+        event: "quickAccess.fillRequested",
+        requestId: "qa-missing-doc",
+        tabId: 99,
+        origin: "https://example.com",
+        itemId: "item-1",
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(qaReplies.length, 1);
+      assert.equal(qaReplies[0].ok, false);
+      assert.equal(qaReplies[0].error, "missing_document_id");
+      assert.equal(sendAttempts, 0);
+
+      // When desktop Quick Access triggers on a pre-reload tab without activeTab grant,
+      // Chrome rejects executeScript -> reports ok: false cleanly so macOS AX fallback activates
+      currentDocId = "doc-qa-99";
+      allowExecuteScript = false;
+      bg.handleNativeMessage({
+        type: "event",
+        event: "quickAccess.fillRequested",
+        requestId: "qa-no-host-grant",
+        tabId: 99,
+        origin: "https://example.com",
+        itemId: "item-1",
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(qaReplies.length, 2);
+      assert.equal(qaReplies[1].ok, false);
+      assert.match(qaReplies[1].error, /permission/i);
+      assert.equal(executedScripts.length, 0);
+
+      // When activeTab IS already granted on the tab, auto-injects pinned to documentIds and reports success
+      allowExecuteScript = true;
+      bg.handleNativeMessage({
+        type: "event",
+        event: "quickAccess.fillRequested",
+        requestId: "qa-ok",
+        tabId: 99,
+        origin: "https://example.com",
+        itemId: "item-1",
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(qaReplies.length, 3);
+      assert.equal(qaReplies[2].ok, true);
+      assert.equal(sendAttempts, 3);
+      assert.deepEqual(executedScripts, [
+        { target: { tabId: 99, documentIds: ["doc-qa-99"] }, files: ["content.js"] },
+      ]);
+    } finally {
+      bg.clearAllMultiStepFlows();
+      globalThis.chrome = prevChrome;
+    }
+  });
+
+  it("does not overwrite focused OAuth popup Quick Access target when an unfocused background window navigates, and refreshes on focus switch", async () => {
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    const activeTabEvents = [];
+    let onCommittedListener = null;
+    let onHistoryListener = null;
+    let onFocusChangedListener = null;
+    let focusedWindow = { id: 2, type: "popup", focused: true };
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      windows: {
+        WINDOW_ID_NONE: -1,
+        async getLastFocused() {
+          return focusedWindow;
+        },
+        async get(windowId) {
+          if (windowId === 2) return { id: 2, type: "popup" };
+          if (windowId === 1) return { id: 1, type: "normal" };
+          return null;
+        },
+        onFocusChanged: {
+          addListener(fn) {
+            onFocusChangedListener = fn;
+          },
+        },
+      },
+      tabs: {
+        async query(q) {
+          if (q?.windowId === 2 && q?.active) {
+            return [{ id: 202, windowId: 2, active: true, title: "OAuth Login" }];
+          }
+          if (q?.windowId === 1 && q?.active) {
+            return [{ id: 101, windowId: 1, active: true, title: "Background Bank" }];
+          }
+          return [];
+        },
+        async get(tabId) {
+          if (tabId === 202) return { id: 202, windowId: 2, active: true, title: "OAuth Login" };
+          if (tabId === 101) return { id: 101, windowId: 1, active: true, title: "Background Bank" };
+          throw new Error("tab not found");
+        },
+        onActivated: { addListener: () => {} },
+        onUpdated: { addListener: () => {} },
+        onRemoved: { addListener: () => {} },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (frameId !== 0) return null;
+          if (tabId === 202) return { url: "https://sso.oauth.example/authorize", documentId: "doc-202" };
+          if (tabId === 101) return { url: "https://bank.example.com/transfer", documentId: "doc-101" };
+          return null;
+        },
+        onCommitted: {
+          addListener(fn) {
+            onCommittedListener = fn;
+          },
+        },
+        onHistoryStateUpdated: {
+          addListener(fn) {
+            onHistoryListener = fn;
+          },
+        },
+      },
+      alarms: { onAlarm: { addListener: () => {} } },
+      commands: { onCommand: { addListener: () => {} } },
+      runtime: {
+        onMessage: { addListener: () => {} },
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: () => {} },
+          postMessage: (req) => {
+            if (req.method === "quickAccess.activeTabChanged") {
+              activeTabEvents.push(req.params);
+            }
+            queueMicrotask(() => {
+              for (const fn of listeners) fn({ id: req.id, ok: true, result: {} });
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      await import(`../src/background.js?test_two_window_qa=${Date.now()}`);
+      assert.equal(typeof onCommittedListener, "function");
+      assert.equal(typeof onHistoryListener, "function");
+      assert.equal(typeof onFocusChangedListener, "function");
+
+      // 1. Focused OAuth popup tab 202 commits navigation -> relays to Quick Access
+      onCommittedListener({
+        tabId: 202,
+        frameId: 0,
+        frameType: "outermost_frame",
+        documentLifecycle: "active",
+        documentId: "doc-202",
+        url: "https://sso.oauth.example/authorize",
+      });
+      await new Promise((r) => setTimeout(r, 20));
+
+      // 2. Unfocused normal-window tab 101 updates history & commits -> must NOT overwrite tab 202
+      onHistoryListener({
+        tabId: 101,
+        frameId: 0,
+        frameType: "outermost_frame",
+        documentLifecycle: "active",
+        url: "https://bank.example.com/dashboard",
+      });
+      onCommittedListener({
+        tabId: 101,
+        frameId: 0,
+        frameType: "outermost_frame",
+        documentLifecycle: "active",
+        documentId: "doc-101",
+        url: "https://bank.example.com/transfer",
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(activeTabEvents.length, 1);
+      assert.equal(activeTabEvents[0].tabId, 202);
+
+      // 3. Switching away from Chrome (WINDOW_ID_NONE) keeps tab 202; focusing window 1 refreshes to tab 101
+      onFocusChangedListener(-1);
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(activeTabEvents.length, 1);
+
+      focusedWindow = { id: 1, type: "normal", focused: true };
+      onFocusChangedListener(1);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(activeTabEvents.length, 2);
+      assert.equal(activeTabEvents[1].tabId, 101);
+      assert.equal(activeTabEvents[1].origin, "https://bank.example.com");
+
+      // 4. Focusing back to already-loaded OAuth popup window 2 refreshes Quick Access to tab 202
+      focusedWindow = { id: 2, type: "popup", focused: true };
+      onFocusChangedListener(2);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(activeTabEvents.length, 3);
+      assert.equal(activeTabEvents[2].tabId, 202);
+      assert.equal(activeTabEvents[2].origin, "https://sso.oauth.example");
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
+
+  it("DevTools fallback prefers most recently focused normal window across multiple normal windows for popup:init and shortcut", async () => {
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    const shortcutMessages = [];
+    let onFocusChangedListener = null;
+    let onCommandListener = null;
+    let focusedWindow = { id: 20, type: "normal", focused: true };
+
+    const win10 = { id: 10, type: "normal", focused: false };
+    const win20 = { id: 20, type: "normal", focused: false };
+    const winDevTools = { id: 30, type: "devtools", focused: true };
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      windows: {
+        WINDOW_ID_NONE: -1,
+        async getLastFocused(queryInfo) {
+          if (queryInfo?.windowTypes) return null;
+          return focusedWindow;
+        },
+        async get(windowId) {
+          if (windowId === 10) return win10;
+          if (windowId === 20) return win20;
+          if (windowId === 30) return winDevTools;
+          return null;
+        },
+        async getAll() {
+          // Deliberately enumerate win10 before win20 with both unfocused while DevTools is focused
+          return [win10, win20, winDevTools];
+        },
+        onFocusChanged: {
+          addListener(fn) {
+            onFocusChangedListener = fn;
+          },
+        },
+        onRemoved: { addListener: () => {} },
+      },
+      tabs: {
+        async query(q) {
+          if (q.currentWindow) return [];
+          if (q.windowId === 10) return [{ id: 1010, windowId: 10, active: true, title: "First" }];
+          if (q.windowId === 20) return [{ id: 2020, windowId: 20, active: true, title: "Second" }];
+          return [];
+        },
+        async get(tabId) {
+          if (tabId === 1010) return { id: 1010, windowId: 10, active: true };
+          if (tabId === 2020) return { id: 2020, windowId: 20, active: true };
+          throw new Error("tab not found");
+        },
+        async sendMessage(tabId, payload, options) {
+          shortcutMessages.push({ tabId, payload, options });
+          return { ok: true };
+        },
+        onActivated: { addListener: () => {} },
+        onUpdated: { addListener: () => {} },
+        onRemoved: { addListener: () => {} },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (frameId !== 0) return null;
+          if (tabId === 1010) return { url: "https://first.example.com/login", documentId: "doc-1010" };
+          if (tabId === 2020) return { url: "https://second.example.com/login", documentId: "doc-2020" };
+          return null;
+        },
+        onCommitted: { addListener: () => {} },
+        onHistoryStateUpdated: { addListener: () => {} },
+      },
+      alarms: { onAlarm: { addListener: () => {} } },
+      commands: {
+        onCommand: {
+          addListener(fn) {
+            onCommandListener = fn;
+          },
+        },
+      },
+      runtime: {
+        onMessage: { addListener: () => {} },
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: () => {} },
+          postMessage: (req) => {
+            queueMicrotask(() => {
+              const result =
+                req.method === "vault.status"
+                  ? { phase: "open", pinEnrolled: false }
+                  : { items: [] };
+              for (const fn of listeners) fn({ id: req.id, ok: true, result });
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      const bg = await import(`../src/background.js?test_two_normal_devtools=${Date.now()}`);
+      assert.equal(typeof onFocusChangedListener, "function");
+      assert.equal(typeof onCommandListener, "function");
+
+      // User focused win20 (2nd in enumeration order), then focused DevTools (win30)
+      onFocusChangedListener(20);
+      await new Promise((r) => setTimeout(r, 15));
+      focusedWindow = winDevTools;
+      onFocusChangedListener(30);
+      await new Promise((r) => setTimeout(r, 15));
+
+      const initRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(initRes.ok, true);
+      assert.equal(initRes.tabId, 2020);
+      assert.equal(initRes.origin, "https://second.example.com");
+      assert.equal(initRes.documentId, "doc-2020");
+
+      await onCommandListener("autofill-login");
+      assert.equal(shortcutMessages.length, 1);
+      assert.equal(shortcutMessages[0].tabId, 2020);
+      assert.equal(shortcutMessages[0].payload.type, "claviger:triggerShortcut");
+      assert.deepEqual(shortcutMessages[0].options, { frameId: 0, documentId: "doc-2020" });
     } finally {
       globalThis.chrome = prevChrome;
     }

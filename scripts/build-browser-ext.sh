@@ -116,7 +116,7 @@ if (Array.isArray(manifest.permissions)) {
 manifest.browser_specific_settings = {
   gecko: {
     id: "claviger@claviger.pro",
-    strict_min_version: "128.0",
+    strict_min_version: "153.0",
   },
 };
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

@@ -279,6 +279,16 @@ export function partitionVaultItems(siteItems = [], allItems = [], query = "", o
   return { suggested, others };
 }
 
+export function buildRenderedVaultSections(siteItems = [], allItems = [], filter = "", options = {}) {
+  const { suggested, others } = partitionVaultItems(siteItems, allItems, filter, options);
+  const canFill = Boolean(options?.canFill);
+  const siteItemIds = new Set((siteItems || []).map((match) => match?.id).filter((id) => id !== undefined));
+  return {
+    suggested: suggested.map((item) => ({ item, canFill })),
+    others: others.map((item) => ({ item, canFill: canFill && siteItemIds.has(item?.id) })),
+  };
+}
+
 export function normalizePinLength(value) {
   const n = Number(value);
   return n === 4 || n === 6 ? n : null;
@@ -531,7 +541,7 @@ function updateTotpRingVisual(progress) {
 
 async function fetchDetailTotp(item) {
   if (!item?.id) return;
-  const res = await chrome.runtime.sendMessage({
+  const res = await safeSendMessage({
     type: "popup:copyField",
     allowCrossOriginRead: true,
     itemId: item.id,
@@ -605,7 +615,7 @@ function openDetailView(item) {
 }
 
 async function resolveItemSecret(item, userAction) {
-  const res = await chrome.runtime.sendMessage({
+  const res = await safeSendMessage({
     type: "popup:copyField",
     allowCrossOriginRead: true,
     itemId: item.id,
@@ -846,32 +856,32 @@ function renderItems(filter = "") {
 
   const trimmedFilter = String(filter ?? "").trim();
   const trustServerResults = lastServerSearchQuery !== null && lastServerSearchQuery === trimmedFilter;
-  const { suggested, others } = partitionVaultItems(
-    currentContext.items,
-    currentContext.allItems,
-    filter,
-    { trustServerResults },
-  );
   const canFill = Boolean(
     currentContext.origin &&
     currentContext.tabId !== null &&
     currentContext.documentId,
   );
-  renderedItems = [...suggested, ...others];
+  const { suggested, others } = buildRenderedVaultSections(
+    currentContext.items,
+    currentContext.allItems,
+    filter,
+    { trustServerResults, canFill },
+  );
+  renderedItems = [...suggested.map((entry) => entry.item), ...others.map((entry) => entry.item)];
 
-  suggested.forEach((item, idx) => {
-    const li = createItemRow(item, canFill);
+  suggested.forEach(({ item, canFill: rowCanFill }, idx) => {
+    const li = createItemRow(item, rowCanFill);
     li.addEventListener("pointerenter", () => setActiveRow(idx));
     li.addEventListener("focusin", () => setActiveRow(idx));
     suggestedList.appendChild(li);
   });
   suggestedSection.hidden = suggested.length === 0;
 
-  others.forEach((item, idx) => {
+  others.forEach(({ item, canFill: rowCanFill }, idx) => {
     const rowIdx = suggested.length + idx;
     // Non-matching vault items are rejected by strict origin authorization in NativeMessagingBridge;
-    // only offer Fill on suggested matches for the active origin.
-    const li = createItemRow(item, false);
+    // only offer Fill on items present in currentContext.items (including server-ranked matches).
+    const li = createItemRow(item, rowCanFill);
     li.addEventListener("pointerenter", () => setActiveRow(rowIdx));
     li.addEventListener("focusin", () => setActiveRow(rowIdx));
     allList.appendChild(li);
@@ -1017,9 +1027,11 @@ async function refresh() {
     wipeSensitiveUI();
     $("itemsView").hidden = true;
     $("generatorView").hidden = true;
-    $("statusTitle").textContent = res.state?.connected ? "Vault Locked" : "Claviger Desktop Offline";
+    $("statusTitle").textContent = res.state?.connected
+      ? mv3T("vaultLocked", undefined, "Vault Locked")
+      : "Claviger Desktop Offline";
     $("statusSub").textContent = res.state?.connected
-      ? "Use Touch ID to unlock Desktop and Chrome together."
+      ? mv3T("unlockDesktopHint", undefined, "Unlock with Touch ID in Claviger Desktop")
       : (res.state?.error || "Open Claviger.app to connect.");
     $("unlockBtn").hidden = !res.state?.connected;
     $("fallbackToggleBtn").hidden = !res.state?.connected;
@@ -1191,7 +1203,7 @@ if (
     $("fallbackSubmitBtn").disabled = true;
     errEl.hidden = true;
     try {
-      const res = await chrome.runtime.sendMessage({
+      const res = await safeSendMessage({
         type: "popup:unlockFallback",
         method: fallbackMethod,
         secret,
