@@ -268,11 +268,20 @@ public enum FaberRoute {
         ]
 
         public static func presentation(empty: Bool) -> VaultPresentation {
-            VaultPresentation(
+            let inactiveItems: [InactiveVaultItem] = empty ? [] : [
+                InactiveVaultItem(
+                    id: UUID(uuidString: "11111111-1111-4111-8111-111111111005")!,
+                    name: "Archived Staging Token",
+                    kind: .login,
+                    reprompt: false,
+                    state: .archived
+                ),
+            ]
+            return VaultPresentation(
                 items: empty ? [] : items,
                 folders: empty ? [] : folders,
                 collections: [],
-                inactive: [],
+                inactive: inactiveItems,
                 unavailable: 0,
                 lastSync: fixedDate,
                 stale: false,

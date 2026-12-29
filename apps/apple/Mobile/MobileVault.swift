@@ -102,6 +102,22 @@ private final class MobileSession {
     private let fixtureCodeLease = UUID(uuidString: "11111111-1111-4111-8111-111111119999")!
     #endif
 
+    var isFixtureEmptyGenerator: Bool {
+        #if CLAVIGER_FIXTURE_BUILD
+        return fixtureEmptyGenerator
+        #else
+        return false
+        #endif
+    }
+
+    var fixtureNavigationToken: UUID? {
+        #if CLAVIGER_FIXTURE_BUILD
+        return fixtureRouteRequest
+        #else
+        return nil
+        #endif
+    }
+
     var biometricLabel: String {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
@@ -2009,9 +2025,9 @@ private struct MobileVault: View {
         .sheet(isPresented: $showsGenerator) {
             MobileGeneratorView(
                 onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) },
-                startEmpty: model.fixtureEmptyGenerator
+                startEmpty: model.isFixtureEmptyGenerator
             )
-            .id(model.fixtureRouteRequest)
+            .id(model.fixtureNavigationToken)
             .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         #if CLAVIGER_FIXTURE_BUILD
@@ -2214,9 +2230,9 @@ private struct MobileVault: View {
 
             MobileGeneratorView(
                 onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) },
-                startEmpty: model.fixtureEmptyGenerator
+                startEmpty: model.isFixtureEmptyGenerator
             )
-            .id(model.fixtureRouteRequest)
+            .id(model.fixtureNavigationToken)
             .tabItem {
                     Label(L10n("nav.generator"), systemImage: "dice.fill")
                         .accessibilityIdentifier("generator-button")

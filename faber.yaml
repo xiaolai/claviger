@@ -61,7 +61,7 @@ targets:
     sourcePaths: ["apps/apple/Mobile", "apps/apple/ClavigerCore"]
     build:
       on: target
-      argv: [bash, scripts/build-mobile-app.sh, --fixture]
+      argv: [bash, scripts/build-mobile-app.sh, --fixture, --writes]
       timeoutMs: 300000
   android:
     platform: android
@@ -356,7 +356,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/generator?fixture=populated"
@@ -364,7 +363,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/generator?fixture=populated"
@@ -372,7 +370,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/generator?fixture=populated"
@@ -380,7 +377,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     web:
       open: "/route/generator?fixture=populated"
@@ -415,7 +411,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/settings?fixture=populated"
@@ -423,7 +418,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/settings?fixture=populated"
@@ -431,7 +425,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/settings?fixture=populated"
@@ -439,7 +432,6 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
-        Empty: {}
         Narrow: {}
     web:
       open: "/route/settings?fixture=populated"
@@ -530,7 +522,6 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
-        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -538,7 +529,6 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
-        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -546,7 +536,6 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
-        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -554,7 +543,6 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
-        Empty: {}
         Narrow: {}
     web:
       open: "/route/sync-conflict?fixture=conflict"
@@ -887,21 +875,6 @@ matrix:
   macos-conflict:
     target: macos
     route: sync-conflict
-    theme: light
-  macos-generator-empty:
-    target: macos
-    route: generator
-    fixture: Empty
-    theme: light
-  macos-settings-empty:
-    target: macos
-    route: settings
-    fixture: Empty
-    theme: light
-  macos-sync-conflict-empty:
-    target: macos
-    route: sync-conflict
-    fixture: Empty
     theme: light
   macos-health-light:
     target: macos

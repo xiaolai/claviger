@@ -1528,8 +1528,14 @@ test('Fixture generator Empty and large-type Populated routes render without Ref
   h.applyFixtureWebRoute({ route: 'generator', itemId: null, fixture: 'empty' });
   const generatedValue = h.byId.get('generated-value');
   const generatorDialog = h.byId.get('generator');
+  const generatorStrength = h.byId.get('generator-strength');
+  const generatorStatus = h.byId.get('generator-status');
+  const copyGeneratedBtn = h.byId.get('copy-generated');
   assert.equal(generatorDialog.open, true);
   assert.equal(generatedValue.value, '');
+  assert.equal(generatorStrength.hidden, true);
+  assert.equal(generatorStatus.textContent, '');
+  assert.equal(copyGeneratedBtn.disabled, true);
 
   h.applyFixtureWebRoute({ route: 'large-type', itemId: null, fixture: 'populated' });
   const largeTypeDialog = h.byId.get('large-type');

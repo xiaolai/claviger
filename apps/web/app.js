@@ -5800,8 +5800,7 @@ function applyFixtureWebRoute(parsed) {
   if (parsed.route === "generator") {
     document.querySelector("#generator-button")?.click();
     if (parsed.fixture === "empty") {
-      if (generatedValue) generatedValue.value = "";
-      if (generatedPreview) generatedPreview.replaceChildren();
+      clearGeneratedValue();
       generatorHistory.length = 0;
       renderGeneratorHistory();
     }
