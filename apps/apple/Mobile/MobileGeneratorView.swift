@@ -62,6 +62,7 @@ struct MobileGeneratorView: View {
 
     let onCopy: (String) -> Void
     var onUse: ((String) -> Void)? = nil
+    var startEmpty: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage("pref.gen.mode") private var modeRaw = Mode.random.rawValue
@@ -108,7 +109,7 @@ struct MobileGeneratorView: View {
                         HStack(alignment: .top, spacing: MobileMetrics.Spacing.sm) {
                             Group {
                                 if generated.isEmpty {
-                                    Text(L10n("generator.generating"))
+                                    Text(startEmpty ? L10n("generator.regenerate") : L10n("generator.generating"))
                                         .font(.title3.monospaced())
                                         .foregroundStyle(.secondary)
                                 } else {
@@ -294,6 +295,10 @@ struct MobileGeneratorView: View {
             .onAppear {
                 if length > maxPasswordLength { length = maxPasswordLength }
                 if length < 8 { length = 8 }
+                if startEmpty {
+                    generated = ""
+                    return
+                }
                 if generated.isEmpty { regenerate() }
             }
             .onChange(of: extendedLength) {

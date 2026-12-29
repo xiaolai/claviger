@@ -4620,7 +4620,12 @@ struct GeneratorView: View {
     }
 
     private var emptyMessage: String {
-        kind == .password ? L10n("generator.error.choose_group") : L10n("generator.error.passphrase_failed")
+        #if CLAVIGER_FIXTURE_BUILD
+        if model.fixtureEmptyGenerator {
+            return L10n("generator.regenerate")
+        }
+        #endif
+        return kind == .password ? L10n("generator.error.choose_group") : L10n("generator.error.passphrase_failed")
     }
 }
 
@@ -4728,17 +4733,25 @@ private struct FixtureSyncConflictSheet: View {
             }
             .navigationTitle("Sync Conflict")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Use Remote") {
-                        model.fixtureSyncConflictOpen = false
+                if model.fixtureSyncConflictEmpty {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            model.fixtureSyncConflictOpen = false
+                        }
                     }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Keep Local") {
-                        model.resolveFixtureSyncConflictKeepLocal()
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Use Remote") {
+                            model.fixtureSyncConflictOpen = false
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("conflict-keep-local-button")
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Keep Local") {
+                            model.resolveFixtureSyncConflictKeepLocal()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("conflict-keep-local-button")
+                    }
                 }
             }
         }

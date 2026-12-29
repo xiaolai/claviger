@@ -183,6 +183,26 @@ public struct VaultHealthReport: Sendable {
     public let twoFactorEligible: [WatchtowerTwoFactorFinding]
     public let score: Int
 
+    public init(
+        passwordsChecked: Int,
+        reused: [ItemSummary],
+        short: [ItemSummary],
+        weak: [ItemSummary],
+        insecureHTTP: [WatchtowerHTTPFinding],
+        expiringCards: [WatchtowerCardFinding],
+        twoFactorEligible: [WatchtowerTwoFactorFinding],
+        score: Int
+    ) {
+        self.passwordsChecked = passwordsChecked
+        self.reused = reused
+        self.short = short
+        self.weak = weak
+        self.insecureHTTP = insecureHTTP
+        self.expiringCards = expiringCards
+        self.twoFactorEligible = twoFactorEligible
+        self.score = score
+    }
+
     public var totalFindingsCount: Int {
         reused.count + weak.count + short.count + insecureHTTP.count + expiringCards.count + twoFactorEligible.count
     }

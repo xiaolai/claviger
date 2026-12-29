@@ -5800,7 +5800,8 @@ function applyFixtureWebRoute(parsed) {
   if (parsed.route === "generator") {
     document.querySelector("#generator-button")?.click();
     if (parsed.fixture === "empty") {
-      if (generatorOutput) generatorOutput.textContent = "";
+      if (generatedValue) generatedValue.value = "";
+      if (generatedPreview) generatedPreview.replaceChildren();
       generatorHistory.length = 0;
       renderGeneratorHistory();
     }
@@ -5850,7 +5851,7 @@ function applyFixtureWebRoute(parsed) {
       largeTypeGrid?.replaceChildren();
       largeTypeDialog?.showModal();
     } else {
-      openLargeType("gH9!kLm2#pQ7$zX4");
+      openLargeType("Password", "gH9!kLm2#pQ7$zX4");
     }
   } else if (parsed.route === "verification") {
     if (verificationReason) {

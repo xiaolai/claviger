@@ -294,8 +294,53 @@ public enum FaberRoute {
             return detailsByID[githubID]!
         }
 
-        public static func healthReport() -> VaultHealthReport {
-            VaultHealthReport(items: [])
+        public static func healthReport(empty: Bool = false) -> VaultHealthReport {
+            if empty {
+                return VaultHealthReport(items: [])
+            }
+            return VaultHealthReport(
+                passwordsChecked: 2,
+                reused: [],
+                short: [],
+                weak: [],
+                insecureHTTP: [],
+                expiringCards: [],
+                twoFactorEligible: [
+                    WatchtowerTwoFactorFinding(item: items[1], domain: "fastmail.com"),
+                ],
+                score: 92
+            )
+        }
+
+        public static func importPlan(empty: Bool = false) -> VaultImportPlan {
+            if empty {
+                return VaultImportPlan(
+                    format: .bitwardenJSON,
+                    fileName: "empty-export.json",
+                    folders: [],
+                    items: [],
+                    duplicateItemIDs: [],
+                    warnings: []
+                )
+            }
+            return VaultImportPlan(
+                format: .bitwardenJSON,
+                fileName: "claviger-export.json",
+                folders: ["Work", "Personal"],
+                items: [
+                    ImportedCipher(
+                        id: githubID,
+                        name: "GitHub",
+                        kind: .login,
+                        folderName: "Work",
+                        username: "dev@claviger.invalid",
+                        password: "synthetic-demo-value-only",
+                        uris: ["https://github.com/login"]
+                    ),
+                ],
+                duplicateItemIDs: [],
+                warnings: []
+            )
         }
 
         public static func editDraft(itemID: UUID, empty: Bool) -> ItemEditDraft {

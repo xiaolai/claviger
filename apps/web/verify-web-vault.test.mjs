@@ -1521,3 +1521,19 @@ test('Fixture item-detail handles missing attachments without TypeError, renders
   assert.equal(rawMono.hidden, true);
   assert.equal(previewBtn.classList.contains('is-active'), true);
 });
+
+test('Fixture generator Empty and large-type Populated routes render without ReferenceError or missing grid', async () => {
+  const h = await createWebAppBehavioralHarness({ fixtureMode: true });
+
+  h.applyFixtureWebRoute({ route: 'generator', itemId: null, fixture: 'empty' });
+  const generatedValue = h.byId.get('generated-value');
+  const generatorDialog = h.byId.get('generator');
+  assert.equal(generatorDialog.open, true);
+  assert.equal(generatedValue.value, '');
+
+  h.applyFixtureWebRoute({ route: 'large-type', itemId: null, fixture: 'populated' });
+  const largeTypeDialog = h.byId.get('large-type');
+  const largeTypeGrid = h.byId.get('large-type-grid');
+  assert.equal(largeTypeDialog.open, true);
+  assert.equal(largeTypeGrid.children.length, 16);
+});

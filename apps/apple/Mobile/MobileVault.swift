@@ -89,6 +89,10 @@ private final class MobileSession {
     private(set) var fixtureActiveRoute: FaberRoute.RouteID?
     private(set) var fixtureColorScheme: ColorScheme?
     private(set) var fixtureTargetItem: ItemSummary?
+    private(set) var fixtureEmptyRequested = false
+    private(set) var fixtureEmptyGenerator = false
+    private(set) var fixtureSyncConflictEmpty = false
+    private(set) var fixtureQRScannerOpen = false
     var fixtureSyncConflictOpen = false
     var fixtureAutoFillOpen = false
     var fixtureAutoFillLocked = false
@@ -426,7 +430,7 @@ private final class MobileSession {
     func healthReport() async throws -> VaultHealthReport {
         #if CLAVIGER_FIXTURE_BUILD
         if fixtureRouteActive {
-            return FaberRoute.SyntheticVault.healthReport()
+            return FaberRoute.SyntheticVault.healthReport(empty: fixtureEmptyRequested)
         }
         #endif
         guard !pending, vault != nil else { throw PilotError.locked }
@@ -647,6 +651,9 @@ private final class MobileSession {
         fixtureActiveRoute = parsed.route
         fixtureColorScheme = parsed.prefersDarkScheme.map { $0 ? .dark : .light }
         fixtureSyncConflictOpen = false
+        fixtureSyncConflictEmpty = false
+        fixtureEmptyGenerator = false
+        fixtureQRScannerOpen = false
         fixtureAutoFillOpen = false
         fixtureAutoFillLocked = false
         fixtureAutoFillEmpty = false
@@ -660,23 +667,28 @@ private final class MobileSession {
         isLocalVault = false
         account = FaberRoute.SyntheticVault.account
         let isEmpty = parsed.fixture == .empty
+        fixtureEmptyRequested = isEmpty
         let presentation = FaberRoute.SyntheticVault.presentation(empty: isEmpty)
         fixtureDetailsByID = isEmpty ? [:] : FaberRoute.SyntheticVault.detailsByID
 
         switch parsed.route {
         case .locked:
             vault = nil
-        case .vault, .generator, .settings, .health, .itemEdit, .itemCreate,
-             .importWizard, .largeType, .verification, .touchIDSetup,
-             .attachmentProof, .bulkMove, .itemLifecycle, .qrscanner,
-             .confirm, .security:
+        case .vault, .settings, .health, .itemCreate, .importWizard,
+             .touchIDSetup, .attachmentProof, .confirm, .security:
             vault = presentation
-            if parsed.route == .itemEdit || parsed.route == .largeType || parsed.route == .itemLifecycle || parsed.route == .bulkMove {
-                if !isEmpty {
-                    let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
-                    fixtureDetailsByID[target.summary.id] = target
-                    fixtureTargetItem = target.summary
-                }
+        case .generator:
+            vault = presentation
+            fixtureEmptyGenerator = isEmpty
+        case .qrscanner:
+            vault = presentation
+            fixtureQRScannerOpen = true
+        case .itemEdit, .largeType, .verification, .bulkMove, .itemLifecycle:
+            vault = presentation
+            if !isEmpty {
+                let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
+                fixtureDetailsByID[target.summary.id] = target
+                fixtureTargetItem = target.summary
             }
         case .itemDetail:
             vault = presentation
@@ -687,6 +699,7 @@ private final class MobileSession {
             }
         case .syncConflict:
             vault = presentation
+            fixtureSyncConflictEmpty = isEmpty
             fixtureSyncConflictOpen = true
         case .autofill:
             let locked = parsed.fixture == .locked
@@ -791,6 +804,11 @@ private final class MobileSession {
     }
 
     func editDraft(for item: UUID, proof: String?) async throws -> ItemEditDraft {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return FaberRoute.SyntheticVault.editDraft(itemID: item, empty: fixtureEmptyRequested)
+        }
+        #endif
         guard !pending, vault?.stale == false else { throw PilotError.unavailable }
         pending = true
         let version = generation
@@ -1989,8 +2007,12 @@ private struct MobileVault: View {
                 .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         .sheet(isPresented: $showsGenerator) {
-            MobileGeneratorView(onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) })
-                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
+            MobileGeneratorView(
+                onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) },
+                startEmpty: model.fixtureEmptyGenerator
+            )
+            .id(model.fixtureRouteRequest)
+            .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         #if CLAVIGER_FIXTURE_BUILD
         .sheet(isPresented: Bindable(model).fixtureSyncConflictOpen) {
@@ -2190,8 +2212,12 @@ private struct MobileVault: View {
             .tabItem { Label(L10n("nav.vault"), systemImage: "shield.fill") }
             .tag(CompactTab.vault)
 
-            MobileGeneratorView(onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) })
-                .tabItem {
+            MobileGeneratorView(
+                onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) },
+                startEmpty: model.fixtureEmptyGenerator
+            )
+            .id(model.fixtureRouteRequest)
+            .tabItem {
                     Label(L10n("nav.generator"), systemImage: "dice.fill")
                         .accessibilityIdentifier("generator-button")
                 }
@@ -3004,14 +3030,21 @@ private struct MobileVault: View {
         showsSettings = false
         showsGenerator = false
         showsHealth = false
+        emptyVaultImportPlan = nil
+        #if CLAVIGER_WRITE_BUILD
+        sheet = nil
+        showsBulkMoveSheet = false
+        bulkRepromptTarget = nil
+        #endif
         switch model.fixtureActiveRoute {
         case .vault:
             selectedTab = .vault
             selectedItem = nil
             path = []
-        case .itemDetail:
+        case .itemDetail, .itemEdit, .largeType, .verification:
             selectedTab = .vault
-            if let target = model.fixtureTargetItem {
+            let target = model.fixtureTargetItem ?? FaberRoute.SyntheticVault.items.first
+            if let target {
                 selectedItem = target
                 path = [target]
             }
@@ -3032,9 +3065,26 @@ private struct MobileVault: View {
                 selectedTab = .vault
             }
             showsHealth = true
-        case .itemEdit, .itemCreate, .importWizard, .largeType, .verification,
-             .touchIDSetup, .attachmentProof, .bulkMove, .itemLifecycle,
-             .qrscanner, .confirm, .security:
+        case .itemCreate, .qrscanner:
+            selectedTab = .vault
+            #if CLAVIGER_WRITE_BUILD
+            sheet = .create
+            #endif
+        case .itemLifecycle:
+            selectedTab = .vault
+            #if CLAVIGER_WRITE_BUILD
+            sheet = .lifecycle
+            #endif
+        case .bulkMove:
+            selectedTab = .vault
+            #if CLAVIGER_WRITE_BUILD
+            selectedItemIDs = model.fixtureEmptyRequested ? [] : [FaberRoute.SyntheticVault.githubID]
+            showsBulkMoveSheet = true
+            #endif
+        case .importWizard:
+            selectedTab = .vault
+            emptyVaultImportPlan = FaberRoute.SyntheticVault.importPlan(empty: model.fixtureEmptyRequested)
+        case .touchIDSetup, .attachmentProof, .confirm, .security:
             selectedTab = .vault
             if let target = model.fixtureTargetItem {
                 selectedItem = target
@@ -5365,7 +5415,17 @@ private struct MobileItem: View {
                 if let action { executeProtected(action, proof: proof) }
             }.disabled(fieldProof.isEmpty)
         }
-        .onAppear { present = true }
+        .onAppear {
+            present = true
+            #if CLAVIGER_FIXTURE_BUILD
+            applyDetailFixtureRoute()
+            #endif
+        }
+        #if CLAVIGER_FIXTURE_BUILD
+        .onChange(of: model.fixtureRouteRequest) {
+            applyDetailFixtureRoute()
+        }
+        #endif
         .onChange(of: secretMaskGeneration) {
             revealedFields.removeAll()
             largeTypePayload = nil
@@ -5409,6 +5469,28 @@ private struct MobileItem: View {
             }
         }
     }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    private func applyDetailFixtureRoute() {
+        guard model.fixtureRouteActive else { return }
+        switch model.fixtureActiveRoute {
+        case .itemEdit:
+            #if CLAVIGER_WRITE_BUILD
+            showingEditor = true
+            #endif
+        case .largeType:
+            largeTypePayload = LargeTypePayload(
+                title: L10n("item.field.password"),
+                value: model.fixtureEmptyRequested ? "" : "gH9!kLm2#pQ7$zX4"
+            )
+        case .verification:
+            pendingAction = .revealField("password")
+            provingField = true
+        default:
+            break
+        }
+    }
+    #endif
 
     private var heroHeaderSection: some View {
         Section {
@@ -6477,8 +6559,13 @@ private struct MobileCreateSheet: View {
                     }
 
                     Section(L10n("otp.field.section")) {
+                        #if CLAVIGER_FIXTURE_BUILD
+                        MobileOTPFieldEditor(totp: $totp, startScanner: model.fixtureQRScannerOpen)
+                            .disabled(needsSyncRefresh)
+                        #else
                         MobileOTPFieldEditor(totp: $totp)
                             .disabled(needsSyncRefresh)
+                        #endif
                     }
                 }
 
@@ -6760,6 +6847,13 @@ private struct MobileCreateSheet: View {
             }
         }
         .interactiveDismissDisabled(model.pending)
+        .onAppear {
+            #if CLAVIGER_FIXTURE_BUILD
+            if model.fixtureQRScannerOpen {
+                kind = .login
+            }
+            #endif
+        }
         .onChange(of: kind) {
             username = ""
             password = ""
@@ -7593,42 +7687,61 @@ private struct MobileFixtureSyncConflictView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Conflicting Item") {
-                    LabeledContent("Item", value: conflict.itemName)
-                    LabeledContent("Fields", value: conflict.fieldLabel)
-                }
-                Section("Local Revision") {
-                    Text(conflict.localRevision)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(conflict.localSummary)
-                        .font(.headline)
-                    Text(conflict.localValue)
-                        .foregroundStyle(.secondary)
-                }
-                Section("Remote Revision") {
-                    Text(conflict.remoteRevision)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(conflict.remoteSummary)
-                        .font(.headline)
-                    Text(conflict.remoteValue)
-                        .foregroundStyle(.secondary)
-                }
-                Section {
-                    Button("Keep Local") {
-                        model.resolveFixtureSyncConflictKeepLocal()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("conflict-keep-local-button")
-                    Button("Use Remote") {
-                        model.fixtureSyncConflictOpen = false
+            Group {
+                if model.fixtureSyncConflictEmpty {
+                    ContentUnavailableView(
+                        "No Sync Conflicts",
+                        systemImage: "checkmark.circle",
+                        description: Text("Local and remote vault revisions are in sync.")
+                    )
+                } else {
+                    Form {
+                        Section("Conflicting Item") {
+                            LabeledContent("Item", value: conflict.itemName)
+                            LabeledContent("Fields", value: conflict.fieldLabel)
+                        }
+                        Section("Local Revision") {
+                            Text(conflict.localRevision)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(conflict.localSummary)
+                                .font(.headline)
+                            Text(conflict.localValue)
+                                .foregroundStyle(.secondary)
+                        }
+                        Section("Remote Revision") {
+                            Text(conflict.remoteRevision)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(conflict.remoteSummary)
+                                .font(.headline)
+                            Text(conflict.remoteValue)
+                                .foregroundStyle(.secondary)
+                        }
+                        Section {
+                            Button("Keep Local") {
+                                model.resolveFixtureSyncConflictKeepLocal()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("conflict-keep-local-button")
+                            Button("Use Remote") {
+                                model.fixtureSyncConflictOpen = false
+                            }
+                        }
                     }
                 }
             }
             .navigationTitle("Sync Conflict")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if model.fixtureSyncConflictEmpty {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            model.fixtureSyncConflictOpen = false
+                        }
+                    }
+                }
+            }
         }
     }
 }

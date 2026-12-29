@@ -2054,7 +2054,7 @@ final class VaultModel {
     func ensureHealthReport(force: Bool = false) {
         #if CLAVIGER_FIXTURE_BUILD
         if fixtureRouteActive {
-            let report = FaberRoute.SyntheticVault.healthReport()
+            let report = FaberRoute.SyntheticVault.healthReport(empty: fixtureEmptyRequested)
             cachedHealthReport = (vaultGeneration, report)
             healthReportFailed = false
             healthFindingsCount = report.totalFindingsCount
@@ -3244,7 +3244,7 @@ final class VaultModel {
             detail = nil
             selection = nil
             phase = .open
-            cachedHealthReport = (generation: vaultGeneration, report: FaberRoute.SyntheticVault.healthReport())
+            cachedHealthReport = (generation: vaultGeneration, report: FaberRoute.SyntheticVault.healthReport(empty: isEmpty))
             vaultHealthOpen = true
         case .itemEdit:
             vault = presentation

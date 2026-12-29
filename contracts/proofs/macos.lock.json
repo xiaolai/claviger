@@ -1,7 +1,7 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "d528b4ad8100c4f60f53e8b435704539edc809ab7fcd5d315bfd5325df6d0ed5",
+      "evidence_sha256": "a717a9e90f5d6c83267b591bff70b3464d8ad75343e684bf8f6f85fdca462230",
       "evidence_signature": "required|verified|apps/apple/Claviger/VaultWindow.swift#workspaceSelections,apps/apple/ClavigerCore/VaultSession.swift#bulkMoveFolder",
       "obligation": "required",
       "result": "pass",
@@ -185,7 +185,7 @@
       "test_sha256": "218b3956d3d55ecaccb2e8ea24a778adad9a18496fc39a0b572e4b436b1b81c6"
     },
     "SEC-HEALTH": {
-      "evidence_sha256": "1a1d2472600541269f41417673e152cd1f791d82659886079336748350044569",
+      "evidence_sha256": "26432c261bea674fc5eebdf0276a2b5316945b978753cd10979794327f185003",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultHealth.swift#VaultHealthReport",
       "obligation": "required",
       "result": "pass",

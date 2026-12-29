@@ -50,5 +50,20 @@ import Testing
     let filtered = FaberRoute.SyntheticVault.search(items: populated.items, query: "fast")
     #expect(filtered.hits.count == 1)
     #expect(filtered.buckets.allVaultCount == 4)
+
+    let populatedHealth = FaberRoute.SyntheticVault.healthReport(empty: false)
+    let emptyHealth = FaberRoute.SyntheticVault.healthReport(empty: true)
+    #expect(populatedHealth.passwordsChecked == 2)
+    #expect(populatedHealth.twoFactorEligible.count == 1)
+    #expect(emptyHealth.passwordsChecked == 0)
+    #expect(emptyHealth.totalFindingsCount == 0)
+
+    let populatedDraft = FaberRoute.SyntheticVault.editDraft(itemID: FaberRoute.SyntheticVault.githubID, empty: false)
+    let emptyDraft = FaberRoute.SyntheticVault.editDraft(itemID: FaberRoute.SyntheticVault.githubID, empty: true)
+    #expect(populatedDraft.name == "GitHub")
+    #expect(emptyDraft.name.isEmpty)
+
+    #expect(FaberRoute.SyntheticVault.importPlan(empty: false).totalCount == 1)
+    #expect(FaberRoute.SyntheticVault.importPlan(empty: true).totalCount == 0)
 }
 #endif

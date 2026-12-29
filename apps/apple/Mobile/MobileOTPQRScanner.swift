@@ -7,6 +7,7 @@ import VisionKit
 
 struct MobileOTPFieldEditor: View {
     @Binding var totp: String
+    var startScanner: Bool = false
     @State private var scannerPresented = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var scanError: String?
@@ -61,6 +62,11 @@ struct MobileOTPFieldEditor: View {
                         }
                     }
                 }
+            }
+        }
+        .onAppear {
+            if startScanner {
+                scannerPresented = true
             }
         }
         .sheet(isPresented: $scannerPresented) {
