@@ -113,7 +113,7 @@
       "test_sha256": "9effd77f2b2a4a1fdd8c52e79fd8268045007d4186dfc20fa1f48fd7260619ae"
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "f8a427c9f93d89639492d7908ce6b25278299519d9e0a8deeac8b0c186a7b98a",
+      "evidence_sha256": "7607d588eb35c7231c2d9427c551ec149bd5f77019aa1808e4e92a47b861dc02",
       "evidence_signature": "required|implemented|core/portable-cli/Cargo.toml#version",
       "obligation": "required",
       "result": "pass",

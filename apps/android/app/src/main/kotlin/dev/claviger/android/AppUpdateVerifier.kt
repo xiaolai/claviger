@@ -58,7 +58,7 @@ object AppUpdateVerifier {
 
     /**
      * Parses a strict stable semantic version (`MAJOR.MINOR.PATCH`), optionally prefixed with `v` or `V`.
-     * Rejects prereleases (`1.0.9-rc1`), build metadata (`1.0.9+1`), leading zeros, and malformed strings.
+     * Rejects prereleases (`1.0.10-rc1`), build metadata (`1.0.10+1`), leading zeros, and malformed strings.
      */
     fun parseStableSemVer(raw: String): SemVer? {
         val trimmed = raw.trim()

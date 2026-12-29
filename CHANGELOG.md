@@ -2,6 +2,16 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.10] - 2026-12-29
+
+### Highlights
+- **MV3 Browser Extension Autofill Reliability & Hardening (`#11`, `#3593`):**
+  - Integrated PR `#11` (thanks to `@huanghao-rex`!) alongside follow-up hardening (`d48d4a10`): resolves active tab origin, URL, and `documentId` via `chrome.webNavigation.getFrame` without broad `tabs` permission, handles OAuth popup and DevTools two-window targeting with focus-change relays, pins auto-injected `content.js` to `frameIds: [0]` / `documentIds` with `verifyAfter` `expectedUrl`, preserves `host.unavailable` errors across immediate disconnect, gates Quick Access and popup **Fill** on valid `documentId` with closed-tab badge cleanup, and pins Firefox MV3 `strict_min_version` to `153.0`.
+- **Faber UI/HIG Craft, Accessibility & Surface Coverage (`#3548`, `#3479`):**
+  - Achieved `45/45` Faber `surfaceCoverage` across macOS, iOS, and Web Vault with zero suppressions, resolved Round 1/Round 2 Apple token/HIG and cross-platform route audit findings, and aligned `--fixture` bundle IDs across targets.
+- **Spina 0.5.0 & ABI v2 Verification (`#3382`, `#3385`, `#3406`):**
+  - Upgraded Claviger to `spina 0.5.0` (lock schema v2 + `generated/manifest.json`) and provisioned `spina-kernel` ABI v2 manifest verification across macOS and Linux.
+
 ## [1.0.9] - 2026-12-27
 
 ### Highlights

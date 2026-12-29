@@ -82,7 +82,7 @@ cat >> "$lock" <<'LOCK'
 
 [[package]]
 name = "claviger-import"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "csv",
  "flate2",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "claviger-ssh-agent"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "base64 0.22.1",
  "ring",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "claviger-policy"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "serde",
  "serde_json",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "claviger-search"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "serde",
  "serde_json",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "claviger-native-sdk"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "base64 0.22.1",
  "bitwarden-crypto",
@@ -155,7 +155,7 @@ case "${1:-build}" in
 
 [[package]]
 name = "claviger-web-crypto"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "claviger-native-sdk",
  "serde_json",
@@ -174,7 +174,7 @@ LOCK
 
 [[package]]
 name = "claviger-portable-cli"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "base64 0.22.1",
  "claviger-native-sdk",
